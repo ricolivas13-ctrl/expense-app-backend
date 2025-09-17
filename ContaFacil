@@ -1,0 +1,279 @@
+expense-app-backend/
+│── package.json
+│── .env
+│── .gitignore
+│── README.md
+│── requests.http
+│
+├── prisma/
+│   └── schema.prisma
+│
+└── src/
+    └── server.js{
+  "name": "expense-app-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "prisma:studio": "npx prisma studio"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.10.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.19.2",
+    "helmet": "^7.1.0",
+    "morgan": "^1.10.0"
+  },
+  "devDependencies": {
+    "prisma": "^5.10.0"
+  }
+}
+DATABASE_URL="file:./dev.db"
+PORT=4000
+node_modules
+.env
+dev.db
+dev.db-journal
+.prisma
+# Expense App Backend (MVP)
+
+Node.js + Express + Prisma + SQLite
+
+## Requisitos
+- Node.js LTS (https://nodejs.org)
+- Opcional: Postgres (para producción; en desarrollo usamos SQLite)
+
+## Pasos
+1) npm install
+2) npx prisma migrate dev --name init
+3) npm run dev
+4) GET http://localhost:4000/health
+
+## Endpoints
+- /accounts
+- /categories
+- /transactions
+
+## Cambiar a Postgres
+- Edita .env con DATABASE_URL de Postgres
+- npx prisma migrate dev
+# Probar salud
+GET http://localhost:4000/health
+
+### Crear cuenta
+POST http://localhost:4000/accounts
+Content-Type: application/json
+
+{
+  "householdId": "demo-household",
+  "name": "Efectivo",
+  "type": "cash",
+  "currency": "MXN",
+  "balance": 0
+}
+
+### Crear categoría
+POST http://localhost:4000/categories
+Content-Type: application/json
+
+{
+  "householdId": "demo-household",
+  "name": "Comida",
+  "ctype": "expense"
+}
+
+### Agregar ingreso
+POST http://localhost:4000/transactions
+Content-Type: application/json
+
+{
+  "householdId": "demo-household",
+  "accountId": "<ACCOUNT_ID>",
+  "ttype": "income",
+  "amount": 5000,
+  "date": "2025-09-17",
+  "description": "Sueldo"
+}
+
+### Agregar gasto
+POST http://localhost:4000/transactions
+Content-Type: application/json
+
+{
+  "householdId": "demo-household",
+  "accountId": "<ACCOUNT_ID>",
+  "ttype": "expense",
+  "amount": 1200,
+  "date": "2025-09-17",
+  "categoryId": "<CATEGORY_ID>",
+  "description": "Super"
+}
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String
+  createdAt DateTime @default(now())
+  households HouseholdMember[]
+  transactions Transaction[]
+}
+
+model Household {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  members   HouseholdMember[]
+  accounts  Account[]
+  categories Category[]
+  transactions Transaction[]
+}
+
+model HouseholdMember {
+  id           String    @id @default(cuid())
+  household    Household @relation(fields: [householdId], references: [id])
+  householdId  String
+  user         User      @relation(fields: [userId], references: [id])
+  userId       String
+  role         String    @default("member")
+}
+
+model Account {
+  id           String     @id @default(cuid())
+  household    Household  @relation(fields: [householdId], references: [id])
+  householdId  String
+  name         String
+  type         String
+  currency     String     @default("MXN")
+  balance      Decimal    @default(0)
+  createdAt    DateTime   @default(now())
+  transactions Transaction[]
+}
+
+model Category {
+  id           String     @id @default(cuid())
+  household    Household  @relation(fields: [householdId], references: [id])
+  householdId  String
+  name         String
+  ctype        String
+  createdAt    DateTime   @default(now())
+  transactions Transaction[]
+}
+
+model Transaction {
+  id           String     @id @default(cuid())
+  household    Household  @relation(fields: [householdId], references: [id])
+  householdId  String
+  account      Account    @relation(fields: [accountId], references: [id])
+  accountId    String
+  user         User?      @relation(fields: [userId], references: [id])
+  userId       String?
+  ttype        String
+  amount       Decimal
+  date         DateTime
+  category     Category?  @relation(fields: [categoryId], references: [id])
+  categoryId   String?
+  description  String?
+  targetAccount Account?  @relation("TransferTarget", fields: [targetAccountId], references: [id])
+  targetAccountId String?
+  createdAt    DateTime   @default(now())
+}
+import 'dotenv/config'
+import express from 'express'
+import cors from 'cors'
+import helmet from 'helmet'
+import morgan from 'morgan'
+import { PrismaClient } from '@prisma/client'
+
+const app = express()
+const prisma = new PrismaClient()
+const PORT = process.env.PORT || 4000
+
+app.use(helmet())
+app.use(cors())
+app.use(express.json())
+app.use(morgan('dev'))
+
+app.get('/health', (req, res) => res.json({ ok: true }))
+
+// Accounts
+app.get('/accounts', async (req, res) => {
+  const { householdId } = req.query
+  const where = householdId ? { householdId: String(householdId) } : {}
+  const accounts = await prisma.account.findMany({ where })
+  res.json(accounts)
+})
+
+app.post('/accounts', async (req, res) => {
+  const { householdId, name, type, currency = 'MXN', balance = 0 } = req.body
+  const account = await prisma.account.create({ data: { householdId, name, type, currency, balance } })
+  res.status(201).json(account)
+})
+
+// Categories
+app.get('/categories', async (req, res) => {
+  const { householdId } = req.query
+  const where = householdId ? { householdId: String(householdId) } : {}
+  const cats = await prisma.category.findMany({ where })
+  res.json(cats)
+})
+
+app.post('/categories', async (req, res) => {
+  const { householdId, name, ctype } = req.body
+  const cat = await prisma.category.create({ data: { householdId, name, ctype } })
+  res.status(201).json(cat)
+})
+
+// Transactions
+app.get('/transactions', async (req, res) => {
+  const { householdId, from, to } = req.query
+  const where = {}
+  if (householdId) where.householdId = String(householdId)
+  if (from || to) where.date = {
+    gte: from ? new Date(String(from)) : undefined,
+    lte: to ? new Date(String(to)) : undefined,
+  }
+  const txs = await prisma.transaction.findMany({ where, orderBy: { date: 'desc' } })
+  res.json(txs)
+})
+
+app.post('/transactions', async (req, res) => {
+  const { householdId, accountId, userId, ttype, amount, date, categoryId, description, targetAccountId } = req.body
+  const amt = Number(amount)
+  try {
+    const result = await prisma.$transaction(async (px) => {
+      const created = await px.transaction.create({
+        data: { householdId, accountId, userId, ttype, amount: amt, date: new Date(date), categoryId, description, targetAccountId }
+      })
+      if (ttype === 'income') {
+        await px.account.update({ where: { id: accountId }, data: { balance: { increment: amt } } })
+      } else if (ttype === 'expense') {
+        await px.account.update({ where: { id: accountId }, data: { balance: { decrement: amt } } })
+      } else if (ttype === 'transfer') {
+        if (!targetAccountId) throw new Error('targetAccountId required for transfer')
+        await px.account.update({ where: { id: accountId }, data: { balance: { decrement: amt } } })
+        await px.account.update({ where: { id: targetAccountId }, data: { balance: { increment: amt } } })
+      }
+      return created
+    })
+    res.status(201).json(result)
+  } catch (e) {
+    console.error(e)
+    res.status(400).json({ error: String(e) })
+  }
+})
+
+app.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`))
+
+
